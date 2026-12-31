@@ -3,7 +3,7 @@ local api = vim.api
 local t = require("rfc.i18n").t
 local bindings = {
   { "close",    "q" }, { "help", "?" }, { "follow", "<CR>" },
-  { "citation", "<C-]>" }, { "back", "<C-t>" },
+  { "citation", "<C-]>" }, { "back", "<C-t>" }, { "back_alt", "<BS>" },
   { "next_section", "]]" }, { "prev_section", "[[" },
   { "next_rfc",     "]r" }, { "prev_rfc", "[r" },
   { "next_keyword", "]m" }, { "prev_keyword", "[m" },
@@ -16,6 +16,8 @@ local function keys(opts)
   if opts == false then return result end
   for _, pair in ipairs(bindings) do
     local action, key = pair[1], pair[2]
+    -- Preserve existing custom back bindings, including back = false.
+    if action == "back_alt" and opts.back ~= nil then key = false end
     if opts[action] ~= nil then key = opts[action] end
     if key then table.insert(result, { action = action, key = key }) end
   end

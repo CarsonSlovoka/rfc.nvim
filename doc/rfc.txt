@@ -46,9 +46,33 @@ buffer. Use ? inside a reader for the active bindings.
         If a section cannot be located, the document remains open. Use
         |/| to search for the title or number. Downloads run asynchronously.
 
+                                                *:RFCSearch* *:RFCSearch!*
+:RFCSearch[!] [query]
+        Prompt for a query or use the text after the command. Search the
+        RFC Editor index locally by number, title, keyword or abstract.
+        English matches ignore case. All space-separated terms must match.
+        Title matches rank above keyword and abstract matches. Numeric
+        queries select an exact RFC number. This is not full-text search.
+>
+    :RFCSearch JWT
+    :RFCSearch JSON Web Token
+    :RFCSearch! TLS
+<
+        Use j/k or / in the results window and <CR> to open the selected
+        RFC in the originating window. Cancel with q or <Esc>. Changing
+        buffers during the download suppresses the popup. A pending index
+        download serves the most recent query. With !, refresh the index
+        and fall back to the previous copy if the refresh fails.
+
+                                                                  *:RFCBack*
+:RFCBack
+        Same as <C-t> in the reader. Return through the window's history,
+        then to the original editing buffer. Press q to exit directly.
+
                                                             *:RFCCacheClear*
-:RFCCacheClear [number]
-        Clear one entry or all entries in the current cache backend.
+:RFCCacheClear [number or index]
+        Clear one RFC, just the search index with :RFCCacheClear index,
+        or all entries in the current cache backend with no argument.
         Live buffers are unchanged. Use gr to refresh a live document.
         An in-flight download can populate the cache again after clearing.
 
@@ -63,7 +87,8 @@ the action name for setup.keymaps and require('rfc').action().
     ?         help            Show active mappings in a floating window
     <CR>      follow          Follow an RFC, section or TOC entry
     <C-]>     citation        Follow an RFC citation on this line
-    <C-t>     back            Return to an earlier reader position
+    <C-t>     back            Return one step or to the originating buffer
+    <BS>      back_alt        Alternate binding for back
     ]]        next_section    Next numbered section or appendix
     [[        prev_section    Previous numbered section or appendix
     ]r        next_rfc        Next RFC citation
@@ -87,6 +112,12 @@ Section 2 of RFC 8725 are recognized on the current line. Select an exact
 reference with the cursor, or use the nearest one on that line. Parsing is
 heuristic. Nonstandard or wrapped references and very old heading styles
 may require a manual search.
+
+Use the right bracket for <C-]>. The left bracket combination <C-[> is
+usually equivalent to <Esc>. To use that key explicitly, set
+keymaps = { citation = '<C-[>' }. This also remaps normal-mode <Esc> inside
+the reader on terminals that send the same key code. If back is customized
+or disabled, back_alt is disabled unless explicitly configured.
 
 History is per window and keeps up to 100 positions. It uses original line
 numbers to map between views. The reader does not modify the tag stack.
@@ -150,6 +181,13 @@ disk        Store original documents as rfc{number}.txt under cache_dir.
 none        No additional document cache. Leaving the last window showing
             a document releases it. Opening it again requires a download.
 
+The first search downloads https://www.rfc-editor.org/rfc-index.xml with a
+32 MiB limit. The query is not transmitted. Memory mode stores the parsed
+index. Disk mode stores rfc-index.xml in cache_dir. Clearing all entries
+also removes that file. None mode downloads the index for each new search.
+An offline search requires a cached index. Reading a result offline also
+requires its individual document to have been cached.
+
 Live buffers are reused in all modes. Cache entries have no automatic expiry.
 Use |:RFC!| to replace an entry. The reader starts curl via vim.system()
 without a shell and disables curl's default configuration file. It requests
@@ -175,12 +213,18 @@ require('rfc').open({number} [, {section} [, {force}]])         *rfc.open()*
     local buf = reader.open(7519, '4.1.4')
     reader.open(8725, nil, true)
 <
+require('rfc').search([{query} [, {force}]])                  *rfc.search()*
+        Open the search picker, or prompt for a missing query. Pass true
+        as the second argument to update the index before searching.
+>
+    require('rfc').search('JWT')
+<
 require('rfc').action({name})                                *rfc.action()*
         Run a |rfc-keymaps| action in the current reader buffer.
 >
     require('rfc').action('toc')
 <
-require('rfc').clear([{number}])                              *rfc.clear()*
+require('rfc').clear([{number} or 'index'])                              *rfc.clear()*
         Clear the configured cache. Return the number of removed entries
         or nil on an invalid argument or filesystem error.
 

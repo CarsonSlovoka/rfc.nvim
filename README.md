@@ -33,6 +33,52 @@
 
     :helptags ALL
 
+## 不知道 RFC 編號時先搜尋
+
+    :RFCSearch JWT
+    :RFCSearch JSON Web Token
+    :RFCSearch
+    :RFCSearch! JWT
+
+輸入 `:RFCSearch` 會提示輸入關鍵字，也可以直接把關鍵字接在指令後面
+
+第一次搜尋會透過 curl 非同步下載 RFC Editor 的 XML 索引，之後在本機比對，搜尋字串不會傳給網站
+
+預設將解析結果保存在記憶體中，只有選定文件後才下載對應的 RFC 正文
+
+搜尋範圍包含編號、標題、官方關鍵字與摘要，不會逐份搜尋全文
+
+英文不分大小寫，以空白分隔的詞都必須出現，完整的標題或縮寫符合時會優先顯示
+
+例如搜尋 JWT 時可找到下列文件
+
+- RFC 7519　JSON Web Token
+- RFC 8725　JSON Web Token Best Current Practices
+- RFC 7797　JSON Web Signature Unencoded Payload Option
+
+結果以浮動視窗列出 RFC 編號與完整標題，按 j 或 k 移動，按 Enter 開啟，按 q 或 Esc 取消
+
+可用 Neovim 內建的 / 再搜尋結果清單，按 n 或 N 繼續尋找
+
+使用 `:RFCSearch! JWT` 可更新索引再搜尋，若更新失敗會嘗試沿用舊索引
+
+使用 `:RFCCacheClear index` 只清除索引，使用 `:RFCCacheClear` 同時清除索引與文件快取
+
+## 在單一視窗來回閱讀
+
+1. 從編輯中的檔案輸入 `:RFCSearch JWT` 並選擇 RFC 8725
+2. 在正文找到引用 RFC7519 的位置，將游標移到引用上按 `<C-]>` 或 Enter
+3. 按 `<C-t>` 或 Backspace 回到 RFC 8725 的引用位置
+4. 再按一次返回鍵即可回到最初的編輯畫面，若有其他跳轉紀錄則會依序返回
+
+也可以直接使用 `:RFCBack` 返回一步，按 q 則離開整個閱讀器
+
+請注意 `<C-]>` 使用右方括號，左方括號的 `<C-[>` 通常等同 Esc
+
+若確定要用左方括號跳轉，可在 setup 加入以下設定，這也會改變閱讀器一般模式的 Esc 行為
+
+    require("rfc").setup({ keymaps = { citation = "<C-[>" } })  -- 選用設定
+
 ## 第一次閱讀
 
 1. 輸入 `:RFC 7519 4.1.4` 直達 exp 欄位的正文
@@ -69,7 +115,7 @@
 - `?` 顯示實際啟用的快捷鍵，按 q 或 Esc 關閉說明
 - `<CR>` 跳至目錄對應的正文、章節引用或其他 RFC
 - `<C-]>` 開啟游標所在或同一行最接近的 RFC 引用
-- `<C-t>` 返回這個視窗的上一個閱讀位置
+- `<C-t>` 或 `<BS>` 返回上一個閱讀位置，沒有更早的紀錄時會回到原始編輯畫面
 - `]]` 與 `[[` 前往下一節或上一節
 - `]r` 與 `[r` 前往下一個或上一個 RFC 引用
 - `]m` 與 `[m` 前往下一個或上一個大寫的 MUST、SHOULD 或 MAY
@@ -114,6 +160,8 @@
 
 設定 `keymaps = false` 可停用所有內建快捷鍵，完整動作名稱請參閱說明文件的 rfc-keymaps
 
+若已自訂 back 則不會自動新增 Backspace，可用 back_alt 明確指定第二個返回鍵
+
 自動語言會依序檢查 LC_ALL、LC_MESSAGES、LANG 與 LANGUAGE 的第一個非空值
 
 繁體中文環境使用 zh_TW，其餘環境使用 en，RFC 正文始終保留原文
@@ -130,7 +178,13 @@
 
 首次下載會透過 vim.system 非同步執行 curl，來源為 https://www.rfc-editor.org/rfc/rfc7519.txt
 
-實際網址會依 RFC 編號變化，每次下載上限為 16 MiB
+實際網址會依 RFC 編號變化，每份 RFC 正文下載上限為 16 MiB
+
+搜尋索引來源為 https://www.rfc-editor.org/rfc-index.xml
+
+索引下載上限為 32 MiB，disk 模式會存成 rfc-index.xml，none 模式會在每次搜尋時重新下載
+
+若要離線閱讀，請先使用 disk 模式搜尋並開啟所需的 RFC 以保存索引與正文
 
 閱讀器使用唯讀的 nofile buffer，停用 swap、持久化 undo 與 modeline
 

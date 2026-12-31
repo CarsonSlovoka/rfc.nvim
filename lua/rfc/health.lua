@@ -10,7 +10,8 @@ function M.check()
   else
     health.error(t("version"))
   end
-  if vim.fn.exists(":RFC") == 2 and vim.fn.exists(":RFCCacheClear") == 2 then
+  if vim.fn.exists(":RFC") == 2 and vim.fn.exists(":RFCCacheClear") == 2
+      and vim.fn.exists(":RFCSearch") == 2 and vim.fn.exists(":RFCBack") == 2 then
     health.ok(t("commands"))
   else
     health.warn(t("no_commands"))

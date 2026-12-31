@@ -266,6 +266,139 @@ eq(line():find("Cannot find curl", 1, true) ~= nil, true)
 key("q")
 eq(pcall(rfc.setup, { cache = "bad" }), false)
 eq(pcall(rfc.setup, { keymaps = { close = "?" } }), false)
+-- Search without a network connection or a third-party picker.
+local xml = [[<rfc-index>
+  <bcp-entry><doc-id>BCP225</doc-id><is-also><doc-id>RFC8725</doc-id></is-also></bcp-entry>
+  <rfc-entry><doc-id>RFC7519</doc-id><title>JSON Web Token (JWT)</title></rfc-entry>
+  <rfc-entry><doc-id>RFC8725</doc-id><title>JSON Web Token Best Current Practices</title>
+    <keywords><kw>JWT</kw></keywords></rfc-entry>
+  <rfc-entry><doc-id>RFC7797</doc-id><title>Payload &amp; Options</title>
+    <abstract><p>JWTs</p><p>are covered</p></abstract></rfc-entry>
+  <rfc-entry><doc-id>RFC0001</doc-id><title>Other &#x26; [tests]</title></rfc-entry>
+</rfc-index>]]
+local downloads = {}
+local real_index = fetch.index
+fetch.index = function(_, done)
+  table.insert(downloads, done)
+  return { kill = function() end }
+end
+rfc.setup({ language = "zh_TW", cache_dir = tmp, curl = vim.v.progpath })
+vim.cmd("RFCSearch TLS")
+vim.cmd("RFCSearch jwt")
+eq(#downloads, 1)
+downloads[1](xml)
+eq(vim.bo.filetype, "rfcsearch")
+eq(api.nvim_buf_line_count(0), 3)
+eq(line(), "RFC 7519   JSON Web Token (JWT)")
+key("j")
+eq(line(), "RFC 8725   JSON Web Token Best Current Practices")
+key("j")
+eq(line(), "RFC 7797   Payload & Options")
+key("q")
+eq(buf(), origin)
+eq(vim.fn.isdirectory(tmp), 0)
+vim.ui.input = function(_, cb) cb("JSON token") end
+vim.cmd("RFCSearch")
+eq(api.nvim_buf_line_count(0), 2)
+key("<Esc>")
+vim.ui.input = function(_, cb) cb(nil) end
+vim.cmd("RFCSearch")
+eq(buf(), origin)
+vim.ui.input = original_input
+vim.cmd("RFCSearch [tests]")
+eq(line(), "RFC 1      Other & [tests]")
+key("q")
+vim.cmd("RFCSearch no-such-item")
+eq(messages[#messages]:find("no-such-item", 1, true) ~= nil, true)
+eq(#downloads, 1)
+vim.cmd("RFCSearch! jwt")
+downloads[2](nil, "503")
+eq(vim.bo.filetype, "rfcsearch")
+eq(messages[#messages]:find("503", 1, true) ~= nil, true)
+key("q")
+vim.cmd("RFCSearch RFC 7519")
+eq(api.nvim_buf_line_count(0), 1)
+key("<CR>")
+complete()
+eq(vim.b.rfc_number, "7519")
+eq(#api.nvim_list_wins(), 1)
+
+-- One window, multiple reader buffers. Go all the way back to the editor.
+local anchor = seek("Section 2 of RFC")
+local cursor = api.nvim_win_get_cursor(0)
+key("<C-]>")
+complete()
+eq(vim.b.rfc_number, "8725")
+eq(line(), "2.  Second")
+eq(#api.nvim_list_wins(), 1)
+vim.cmd("RFCSearch JWT")
+key("G<CR>")
+complete()
+eq(vim.b.rfc_number, "7797")
+vim.cmd("RFCBack")
+eq(vim.b.rfc_number, "8725")
+eq(line(), "2.  Second")
+key("<BS>")
+eq(vim.b.rfc_number, "7519")
+eq(row(), anchor)
+eq(api.nvim_win_get_cursor(0), cursor)
+key("<C-t>")
+eq(buf(), origin)
+eq(#api.nvim_list_wins(), 1)
+
+-- A user may explicitly bind Ctrl-[ (Esc) to follow citations.
+rfc.setup({ keymaps = { citation = "<C-[>" }, curl = vim.v.progpath })
+vim.cmd("RFC 7519")
+seek("Section 2 of RFC")
+key("<C-[>")
+eq(vim.b.rfc_number, "8725")
+key("<C-t>")
+eq(vim.b.rfc_number, "7519")
+eq(api.nvim_win_get_cursor(0), cursor)
+vim.cmd("RFCBack")
+eq(buf(), origin)
+eq(rfc.clear("index"), 1)
+vim.cmd("RFCSearch jwt")
+downloads[#downloads]("<html>error</html>")
+eq(buf(), origin)
+vim.cmd("RFCSearch jwt")
+local stale_search = downloads[#downloads]
+vim.cmd("RFCSearch! [tests]")
+stale_search(xml)
+eq(buf(), origin)
+downloads[#downloads](xml)
+eq(line(), "RFC 1      Other & [tests]")
+key("q")
+vim.cmd("RFCSearch! jwt")
+vim.cmd("RFC 7519")
+downloads[#downloads](xml)
+eq(vim.bo.filetype, "rfc")
+vim.cmd("RFCBack")
+eq(buf(), origin)
+
+rfc.setup({ cache = "disk", cache_dir = tmp, curl = vim.v.progpath })
+vim.cmd("RFCSearch jwt")
+downloads[#downloads](xml)
+key("q")
+eq(vim.fn.filereadable(tmp .. "/rfc-index.xml"), 1)
+local n = #downloads
+vim.cmd("RFCSearch jwt")
+eq(#downloads, n)
+eq(vim.bo.filetype, "rfcsearch")
+key("q")
+vim.cmd("RFCCacheClear index")
+eq(vim.fn.filereadable(tmp .. "/rfc-index.xml"), 0)
+vim.fn.delete(tmp, "rf")
+rfc.setup({ cache = "none", cache_dir = tmp, curl = vim.v.progpath })
+for _ = 1, 2 do
+  vim.cmd("RFCSearch jwt")
+  downloads[#downloads](xml)
+  key("q")
+end
+eq(#downloads, n + 2)
+eq(vim.fn.isdirectory(tmp), 0)
+fetch.index = real_index
+
 vim.system, vim.ui.open, vim.notify = original_system, original_open, original_notify
 rfc.setup({ language = "zh_TW" })
 vim.cmd("checkhealth rfc")

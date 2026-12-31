@@ -9,3 +9,11 @@ end, { nargs = "*", bang = true, desc = t("command") })
 vim.api.nvim_create_user_command("RFCCacheClear", function(opts)
   require("rfc").clear(opts.fargs[1])
 end, { nargs = "?", desc = t("clear") })
+
+vim.api.nvim_create_user_command("RFCSearch", function(opts)
+  require("rfc").search(opts.args, opts.bang)
+end, { nargs = "*", bang = true, desc = t("search") })
+
+vim.api.nvim_create_user_command("RFCBack", function()
+  require("rfc").action("back")
+end, { desc = t("back") })

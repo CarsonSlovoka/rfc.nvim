@@ -117,7 +117,7 @@ local function open(target, force, returning)
   local state = nav.state(win)
   if not prev then
     state.origin, state.history = buf, {}
-    state.origin_pos = api.nvim_win_get_cursor(win)
+    state.origin_view = vim.fn.winsaveview()
   elseif not returning and (prev.id ~= target.id or target.section) then
     nav.remember(prev, win)
   end
@@ -160,8 +160,12 @@ function M.command(args, force)
   end
 end
 
+function M.search(query, force)
+  return require("rfc.search").start(query, force)
+end
+
 function M.clear(number)
-  local id = parser.number(number)
+  local id = number == "index" and "index" or parser.number(number)
   if number ~= nil and not id then return i18n.notify("cache_usage") end
   local count = cache.clear(config.options, id)
   if count then vim.notify(i18n.t("cleared", count)) end
@@ -176,9 +180,7 @@ local function close(win)
     api.nvim_win_close(win, false)
   elseif origin and api.nvim_buf_is_valid(origin) and not readers[origin] then
     api.nvim_win_set_buf(win, origin)
-    if state.origin_pos and state.origin_pos[1] <= api.nvim_buf_line_count(origin) then
-      api.nvim_win_set_cursor(win, state.origin_pos)
-    end
+    if state.origin_view then vim.fn.winrestview(state.origin_view) end
   elseif #api.nvim_tabpage_list_wins(0) > 1 then
     api.nvim_win_close(win, false)
   else
@@ -192,16 +194,21 @@ local movement = {
 }
 function M.action(name)
   local reader = readers[api.nvim_get_current_buf()]
-  if not reader then return end
+  if not reader then
+    if name == "back" then i18n.notify("no_back") end
+    return
+  end
   local win = api.nvim_get_current_win()
   if name == "close" then return close(win) end
   if name == "help" then return maps.help(reader) end
   if name == "browser" then return nav.browser(reader) end
   if name == "refresh" then return load(reader, true) end
-  if name == "back" then
-    local target = table.remove(nav.state(win).history)
-    if not target then return i18n.notify("no_back") end
-    return open(target, false, true)
+  if name == "back" or name == "back_alt" then
+    local state = nav.state(win)
+    local target = table.remove(state.history)
+    if target then return open(target, false, true) end
+    if state.origin or state.split then return close(win) end
+    return i18n.notify("no_back")
   end
   if not reader.doc then return i18n.notify("busy") end
   if name == "toggle" then

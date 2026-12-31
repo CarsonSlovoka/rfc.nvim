@@ -22,7 +22,8 @@ function M.snapshot(reader, win)
     id = reader.id,
     mode = reader.mode,
     raw = reader.doc and reader.doc.source[pos[1]] or 1,
-    col = pos[2]
+    col = pos[2],
+    view = api.nvim_win_call(win, vim.fn.winsaveview)
   }
 end
 
@@ -50,6 +51,10 @@ function M.place(reader, win, target)
   end
   if row then
     api.nvim_win_set_cursor(win, { row, col or 0 })
+    if target.view and target.mode == reader.mode then
+      local view = vim.tbl_extend("force", target.view, { lnum = row, col = col or 0 })
+      api.nvim_win_call(win, function() vim.fn.winrestview(view) end)
+    end
     if target.section then api.nvim_win_call(win, function() vim.cmd("normal! zt") end) end
   end
 end

@@ -1,6 +1,9 @@
 :RFC	rfc.txt	/*:RFC*
 :RFC!	rfc.txt	/*:RFC!*
+:RFCBack	rfc.txt	/*:RFCBack*
 :RFCCacheClear	rfc.txt	/*:RFCCacheClear*
+:RFCSearch	rfc.txt	/*:RFCSearch*
+:RFCSearch!	rfc.txt	/*:RFCSearch!*
 rfc	rfc.txt	/*rfc*
 rfc-api	rfc.txt	/*rfc-api*
 rfc-cache	rfc.txt	/*rfc-cache*
@@ -14,5 +17,6 @@ rfc.action()	rfc.txt	/*rfc.action()*
 rfc.clear()	rfc.txt	/*rfc.clear()*
 rfc.nvim	rfc.txt	/*rfc.nvim*
 rfc.open()	rfc.txt	/*rfc.open()*
+rfc.search()	rfc.txt	/*rfc.search()*
 rfc.setup()	rfc.txt	/*rfc.setup()*
 rfc.txt	rfc.txt	/*rfc.txt*
