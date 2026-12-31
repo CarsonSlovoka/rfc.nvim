@@ -1,0 +1,210 @@
+*rfc.txt*                RFC reader for Neovim                    *rfc.nvim*
+
+CONTENTS                                                               *rfc*
+
+    1. Getting started ...................................... |rfc-start|
+    2. Commands .......................................... |rfc-commands|
+    3. Reading and navigation ............................. |rfc-keymaps|
+    4. Configuration ........................................ |rfc-setup|
+    5. Cache and transport .................................. |rfc-cache|
+    6. Lua API ................................................ |rfc-api|
+    7. Highlight groups ................................ |rfc-highlights|
+    8. Troubleshooting ..................................... |rfc-health|
+
+==============================================================================
+1. Getting started                                               *rfc-start*
+
+Use Neovim 0.11+ and curl with HTTPS support. There are no external Neovim
+plugin dependencies. Install the rfc.nvim directory under a native package
+directory such as stdpath('data') .. '/site/pack/local/start'. Restart Neovim
+and run |:helptags| ALL if local help tags are missing. Setup is optional.
+>
+    :RFC 7519 4.1.4
+<
+Read the JWT expiration claim, type ]m to move to the next requirement,
+press gy to copy the section URL, then press q to return to the previous
+buffer. Use ? inside a reader for the active bindings.
+
+==============================================================================
+2. Commands                                                   *rfc-commands*
+
+                                                               *:RFC* *:RFC!*
+:RFC[!] [number [section]]
+        Open a read-only rfc://{number} buffer in the current window.
+        If needed, a split protects a modified buffer with 'nohidden' or
+        avoids replacing a special buffer. With no arguments, prompt using
+        vim.ui.input(). Prefixing a number with RFC is accepted. The optional
+        section may be a nested section or appendix. Use ! to bypass the
+        cache and refresh the displayed text. A failed refresh leaves a
+        previously loaded document intact.
+>
+    :RFC 7519
+    :RFC RFC7519 4.1
+    :RFC 7519 A.2
+    :RFC! 8725 2.1
+<
+        If a section cannot be located, the document remains open. Use
+        |/| to search for the title or number. Downloads run asynchronously.
+
+                                                            *:RFCCacheClear*
+:RFCCacheClear [number]
+        Clear one entry or all entries in the current cache backend.
+        Live buffers are unchanged. Use gr to refresh a live document.
+        An in-flight download can populate the cache again after clearing.
+
+==============================================================================
+3. Reading and navigation                                      *rfc-keymaps*
+
+Normal mode mappings are local to reader buffers. The middle column gives
+the action name for setup.keymaps and require('rfc').action().
+
+    Key       Action          Result ~
+    q         close           Leave the reader
+    ?         help            Show active mappings in a floating window
+    <CR>      follow          Follow an RFC, section or TOC entry
+    <C-]>     citation        Follow an RFC citation on this line
+    <C-t>     back            Return to an earlier reader position
+    ]]        next_section    Next numbered section or appendix
+    [[        prev_section    Previous numbered section or appendix
+    ]r        next_rfc        Next RFC citation
+    [r        prev_rfc        Previous RFC citation
+    ]m        next_keyword    Next uppercase MUST, SHOULD or MAY
+    [m        prev_keyword    Previous uppercase MUST, SHOULD or MAY
+    gO        toc             Open the window's location list
+    gx        browser         Open the HTML document using vim.ui.open()
+    gc        toggle          Toggle clean and original views
+    gr        refresh         Download the current document again
+    gy        copy_url        Copy the current section's HTML URL
+
+The six directional motions accept a count and stop at document boundaries.
+The help float closes on q, ? or <Esc>. The location list supports normal
+|location-list| commands. Use <CR> to select an entry and |:lclose| to close
+the list. An earlier list can be reached with |:lolder|. The global quickfix
+list is not changed.
+
+References such as [RFC7519], RFC 7519, Section 4.1.4, Appendix A, and
+Section 2 of RFC 8725 are recognized on the current line. Select an exact
+reference with the cursor, or use the nearest one on that line. Parsing is
+heuristic. Nonstandard or wrapped references and very old heading styles
+may require a manual search.
+
+History is per window and keeps up to 100 positions. It uses original line
+numbers to map between views. The reader does not modify the tag stack.
+The same live buffer in multiple windows shares one view mode.
+
+gy uses the clipboard register when available and otherwise writes to the
+unnamed register. Before the first recognized heading the URL refers to the
+whole RFC. For example, the expiration claim links to
+https://www.rfc-editor.org/rfc/rfc7519.html#section-4.1.4
+
+==============================================================================
+4. Configuration                                                 *rfc-setup*
+
+Default values >
+    require('rfc').setup({
+      language = 'auto',
+      mode = 'clean',
+      cache = 'memory',
+      cache_dir = vim.fn.stdpath('cache') .. '/rfc',
+      timeout = 20,
+      curl = 'curl',
+      keymaps = {},
+    })
+<
+Each setup call starts from defaults. Mapping changes apply to existing
+readers. Mode changes affect new buffers. Switching away from the memory
+backend releases its cached entries.
+
+language    'auto', 'en' or 'zh_TW'. Auto checks LC_ALL, LC_MESSAGES, LANG
+            and LANGUAGE in order, stopping at the first nonempty value.
+            Traditional Chinese locales use zh_TW. Other locales use en.
+            Only the user interface is localized.
+mode        'clean' removes recognized headers, footers and page breaks,
+            trims blank margins and collapses runs of blank lines.
+            'original' preserves pagination and spacing. Both modes strip
+            an initial UTF-8 BOM and normalize line endings.
+cache       'memory', 'disk' or 'none'. See |rfc-cache|.
+cache_dir   A dedicated directory for the disk cache.
+timeout     curl timeout in seconds, at least 1.
+curl        Executable name or path. Shell fragments are not accepted.
+keymaps     Override specific actions, use false to disable one action,
+            or set the whole option to false to disable all mappings.
+            Each enabled action needs a unique key sequence.
+
+Example >
+    require('rfc').setup({
+      language = 'zh_TW',
+      keymaps = { toc = '<leader>ro', browser = false },
+    })
+<
+==============================================================================
+5. Cache and transport                                           *rfc-cache*
+
+memory      Store original documents in the current Neovim process.
+            Entries remain until cleared, the backend changes or Nvim exits.
+disk        Store original documents as rfc{number}.txt under cache_dir.
+            Documents can be reopened offline. A successful write replaces
+            the cache entry via a temporary file in the same directory.
+            Reserve the directory for the plugin. Clearing all disk entries
+            removes regular files matching rfc{positive integer}.txt.
+none        No additional document cache. Leaving the last window showing
+            a document releases it. Opening it again requires a download.
+
+Live buffers are reused in all modes. Cache entries have no automatic expiry.
+Use |:RFC!| to replace an entry. The reader starts curl via vim.system()
+without a shell and disables curl's default configuration file. It requests
+https://www.rfc-editor.org/rfc/rfc{number}.txt and only follows HTTPS
+redirects. The size limit is 16 MiB. Failed downloads are not cached.
+
+Reader buffers use 'buftype'=nofile, 'bufhidden'=wipe, 'noswapfile',
+'noundofile', 'nomodeline', 'readonly' and 'nomodifiable'.
+
+==============================================================================
+6. Lua API                                                         *rfc-api*
+
+require('rfc').setup({opts})                                   *rfc.setup()*
+        Configure the plugin. See |rfc-setup|.
+
+require('rfc').open({number} [, {section} [, {force}]])         *rfc.open()*
+        Return a buffer number immediately, or nil for invalid arguments.
+        Use a string for dotted section IDs. A true third argument bypasses
+        the cache. The buffer variables b:rfc_number, b:rfc_mode and
+        b:rfc_status expose the ID, view and loading/ready/error state.
+>
+    local reader = require('rfc')
+    local buf = reader.open(7519, '4.1.4')
+    reader.open(8725, nil, true)
+<
+require('rfc').action({name})                                *rfc.action()*
+        Run a |rfc-keymaps| action in the current reader buffer.
+>
+    require('rfc').action('toc')
+<
+require('rfc').clear([{number}])                              *rfc.clear()*
+        Clear the configured cache. Return the number of removed entries
+        or nil on an invalid argument or filesystem error.
+
+==============================================================================
+7. Highlight groups                                         *rfc-highlights*
+
+Enable syntax with |:syntax-enable|. The default links are listed below.
+
+    rfcHeading      Title          rfcFront        Title
+    rfcPage         Comment        rfcReference    Underlined
+    rfcSection      Identifier     rfcKeyword      Keyword
+    rfcNegative     WarningMsg     rfcUrl          Underlined
+
+Example >
+    highlight link rfcKeyword Special
+<
+==============================================================================
+8. Troubleshooting                                              *rfc-health*
+
+Run :checkhealth rfc to check Neovim, commands, curl, language, view, cache,
+clipboard and browser support. This check does not contact RFC Editor.
+A missing clipboard provider only affects gy. A missing URL handler only
+affects gx. Check curl's error in the reader and use gr to retry a download.
+To verify the plugin offline, run this from its root directory >
+    nvim -u NONE -i NONE -l tests/run.lua
+<
+vim:tw=78:ts=8:noet:ft=help:norl:
