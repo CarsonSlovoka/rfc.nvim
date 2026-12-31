@@ -5,8 +5,10 @@ CONTENTS                                                               *rfc*
     1. Getting started ...................................... |rfc-start|
     2. Commands .......................................... |rfc-commands|
     3. Reading and navigation ............................. |rfc-keymaps|
+       Native jumps ....................................... |rfc-jumps|
     4. Configuration ........................................ |rfc-setup|
     5. Cache and transport .................................. |rfc-cache|
+       Hidden buffers ................................... |rfc-buffers|
     6. Lua API ................................................ |rfc-api|
     7. Highlight groups ................................ |rfc-highlights|
     8. Troubleshooting ..................................... |rfc-health|
@@ -64,10 +66,13 @@ buffer. Use ? inside a reader for the active bindings.
         download serves the most recent query. With !, refresh the index
         and fall back to the previous copy if the refresh fails.
 
-                                                                  *:RFCBack*
-:RFCBack
-        Same as <C-t> in the reader. Return through the window's history,
-        then to the original editing buffer. Press q to exit directly.
+                                                             *:RFCCleanup*
+                                                            *:RFCCleanup!*
+:RFCCleanup[!]
+        Release hidden, unmodified RFC buffers that are absent from every
+        window's jumplist. With !, also wipe hidden RFC buffers still in
+        jumplists. This may lose jump destinations. Visible buffers and the
+        download cache are unaffected. See |rfc-buffers|.
 
                                                             *:RFCCacheClear*
 :RFCCacheClear [number or index]
@@ -87,8 +92,6 @@ the action name for setup.keymaps and require('rfc').action().
     ?         help            Show active mappings in a floating window
     <CR>      follow          Follow an RFC, section or TOC entry
     <C-]>     citation        Follow an RFC citation on this line
-    <C-t>     back            Return one step or to the originating buffer
-    <BS>      back_alt        Alternate binding for back
     ]]        next_section    Next numbered section or appendix
     [[        prev_section    Previous numbered section or appendix
     ]r        next_rfc        Next RFC citation
@@ -116,12 +119,47 @@ may require a manual search.
 Use the right bracket for <C-]>. The left bracket combination <C-[> is
 usually equivalent to <Esc>. To use that key explicitly, set
 keymaps = { citation = '<C-[>' }. This also remaps normal-mode <Esc> inside
-the reader on terminals that send the same key code. If back is customized
-or disabled, back_alt is disabled unless explicitly configured.
+the reader on terminals that send the same key code.
 
-History is per window and keeps up to 100 positions. It uses original line
-numbers to map between views. The reader does not modify the tag stack.
-The same live buffer in multiple windows shares one view mode.
+Native jumps                                                    *rfc-jumps*
+
+    CTRL-O      Go to an older position in the current window's |jumplist|
+    CTRL-I      Go to a newer position in the same list
+    :jumps      Inspect earlier and later positions in the current window
+
+These commands are native. The plugin does not map them, replace the tag
+stack, set 'jumpoptions' or call :clearjumps. Your own mappings, normal
+searches and other jumps can affect the sequence. Some terminals send the
+same code for CTRL-I and Tab. Check |:verbose| nmap <Tab> and <C-i> if
+forward navigation behaves differently from what you expect.
+
+Opening an RFC from a buffer or a search selection uses Neovim's normal
+buffer switch. Within a document, section jumps including ]] and [[ mark
+the departure line with |m'|. Selecting an entry in the location list
+uses its own native jump. Moving between citations or keywords with ]r,
+[r, ]m and [m does not add entries. Neither does switching views.
+
+Example in a single window >
+    :RFC 8725 1
+    :RFC 7519
+    :RFC 7519 4.1.4
+    :jumps
+<
+Press CTRL-O three times to return to the initial buffer, then CTRL-I
+three times to revisit the same positions, assuming no intervening jumps.
+Press q to exit directly. The q mapping only remembers the exit buffer
+and its view. It does not traverse or implement a jump history.
+
+Switching between clean and original adjusts just the differing lines.
+This lets Neovim move existing native marks with the retained body text.
+Each window viewing that buffer keeps its own cursor and top line in
+original source coordinates during the switch. A removed page heading,
+footer or blank line can only map to a nearby retained line. Both views
+share a single buffer, so all its windows switch together.
+
+Upgrade note: the previous :RFCBack command and the reader's CTRL-T and
+Backspace mappings have been removed. Legacy keymaps.back and
+keymaps.back_alt settings are ignored.
 
 gy uses the clipboard register when available and otherwise writes to the
 unnamed register. Before the first recognized heading the URL refers to the
@@ -178,8 +216,8 @@ disk        Store original documents as rfc{number}.txt under cache_dir.
             the cache entry via a temporary file in the same directory.
             Reserve the directory for the plugin. Clearing all disk entries
             removes regular files matching rfc{positive integer}.txt.
-none        No additional document cache. Leaving the last window showing
-            a document releases it. Opening it again requires a download.
+none        No additional document cache. A live buffer can still be used
+            by native jumps. Reopening a reclaimed document downloads it.
 
 The first search downloads https://www.rfc-editor.org/rfc-index.xml with a
 32 MiB limit. The query is not transmitted. Memory mode stores the parsed
@@ -194,8 +232,22 @@ without a shell and disables curl's default configuration file. It requests
 https://www.rfc-editor.org/rfc/rfc{number}.txt and only follows HTTPS
 redirects. The size limit is 16 MiB. Failed downloads are not cached.
 
-Reader buffers use 'buftype'=nofile, 'bufhidden'=wipe, 'noswapfile',
+Hidden buffers                                                *rfc-buffers*
+
+Reader buffers use 'buftype'=nofile, 'bufhidden'=hide, 'noswapfile',
 'noundofile', 'nomodeline', 'readonly' and 'nomodifiable'.
+
+When a document is hidden, the reader drops its parsed indexes. The text
+and buffer number are retained while a jump in any window in any tab can
+reach that buffer, including forward jumps. Re-entering the document
+rebuilds the indexes locally. Collection runs after buffers become hidden,
+windows or tabs close, and on |CursorHold|. The check is deferred until
+the current switch has finished.
+
+Use |:RFCCleanup| to run the normal check immediately. |:RFCCleanup!|
+discards even hidden jump destinations. Neither form clears the download
+cache. The default memory cache may therefore retain the original text.
+To release those entries too, use |:RFCCacheClear| separately.
 
 ==============================================================================
 6. Lua API                                                         *rfc-api*
@@ -224,7 +276,11 @@ require('rfc').action({name})                                *rfc.action()*
 >
     require('rfc').action('toc')
 <
-require('rfc').clear([{number} or 'index'])                              *rfc.clear()*
+require('rfc').cleanup([{force}])                             *rfc.cleanup()*
+        Return the number of hidden buffers released. Set force to true
+        only if losing hidden jump destinations is acceptable.
+
+require('rfc').clear([{number} or 'index'])                     *rfc.clear()*
         Clear the configured cache. Return the number of removed entries
         or nil on an invalid argument or filesystem error.
 

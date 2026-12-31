@@ -2,12 +2,12 @@ local M = {}
 local api = vim.api
 local t = require("rfc.i18n").t
 local bindings = {
-  { "close",    "q" }, { "help", "?" }, { "follow", "<CR>" },
-  { "citation", "<C-]>" }, { "back", "<C-t>" }, { "back_alt", "<BS>" },
+  { "close",        "q" }, { "help", "?" }, { "follow", "<CR>" },
+  { "citation",     "<C-]>" },
   { "next_section", "]]" }, { "prev_section", "[[" },
   { "next_rfc",     "]r" }, { "prev_rfc", "[r" },
   { "next_keyword", "]m" }, { "prev_keyword", "[m" },
-  { "toc",          "gO" }, { "browser", "gx" }, { "toggle", "gc" },
+  { "toc",     "gO" }, { "browser", "gx" }, { "toggle", "gc" },
   { "refresh", "gr" }, { "copy_url", "gy" },
 }
 
@@ -16,8 +16,6 @@ local function keys(opts)
   if opts == false then return result end
   for _, pair in ipairs(bindings) do
     local action, key = pair[1], pair[2]
-    -- Preserve existing custom back bindings, including back = false.
-    if action == "back_alt" and opts.back ~= nil then key = false end
     if opts[action] ~= nil then key = opts[action] end
     if key then table.insert(result, { action = action, key = key }) end
   end
@@ -65,6 +63,7 @@ function M.help(reader)
     table.insert(lines, "  " .. entry.key .. pad .. t(entry.action))
   end
   table.insert(lines, "")
+  table.insert(lines, "  " .. t("native_keys"))
   table.insert(lines, "  " .. t("help_close"))
   local width = 1
   for _, line in ipairs(lines) do width = math.max(width, vim.fn.strdisplaywidth(line) + 2) end

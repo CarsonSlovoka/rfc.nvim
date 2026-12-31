@@ -7,6 +7,9 @@ local fetch = require("rfc.fetch")
 local parser = require("rfc.parser")
 local nav = require("rfc.navigation")
 local maps = require("rfc.keymaps")
+local buffers = require("rfc.buffers")
+local view = require("rfc.view")
+local write = view.write
 local readers, by_id = {}, {}
 
 function M.setup(opts)
@@ -18,29 +21,21 @@ function M.setup(opts)
   for _, reader in pairs(readers) do maps.attach(reader) end
 end
 
-local function write(reader, lines)
-  local bo = vim.bo[reader.buf]
-  bo.readonly, bo.modifiable = false, true
-  api.nvim_buf_set_lines(reader.buf, 0, -1, false, lines)
-  bo.modified, bo.modifiable, bo.readonly = false, false, true
+function M.cleanup(force)
+  return buffers.collect(force == true)
 end
 
 local function create(id, mode)
   local buf = api.nvim_create_buf(false, true)
   local reader = { buf = buf, id = id, mode = mode, pending = {} }
   local bo = vim.bo[buf]
-  bo.buftype, bo.bufhidden = "nofile", "wipe"
+  bo.buftype, bo.bufhidden = "nofile", "hide"
   bo.swapfile, bo.undofile, bo.modeline, bo.undolevels = false, false, false, -1
   api.nvim_buf_set_name(buf, "rfc://" .. id)
   readers[buf], by_id[id] = reader, reader
-  api.nvim_create_autocmd("BufWipeout", {
-    buffer = buf,
-    once = true,
-    callback = function()
-      readers[buf], by_id[id] = nil, nil
-      if reader.job then pcall(reader.job.kill, reader.job, 15) end
-    end,
-  })
+  buffers.track(reader, function()
+    readers[buf], by_id[id] = nil, nil
+  end)
   vim.b[buf].rfc_number = id
   vim.b[buf].rfc_mode = mode
   vim.b[buf].rfc_status = "loading"
@@ -50,24 +45,28 @@ local function create(id, mode)
   return reader
 end
 
-local function render(reader, text)
-  local positions = {}
-  for _, win in ipairs(vim.fn.win_findbuf(reader.buf)) do
-    positions[win] = reader.doc and nav.snapshot(reader, win) or { row = 1 }
+local function render(reader, text, mode)
+  local positions = view.capture(reader)
+  mode = mode or reader.mode
+  local doc = parser.parse(text, reader.id, mode)
+  if reader.doc and reader.text == text then
+    if reader.mode ~= mode then write(reader, doc.lines, doc) end
+  else
+    write(reader, doc.lines)
   end
-  reader.text = text
-  reader.doc = parser.parse(text, reader.id, reader.mode)
-  write(reader, reader.doc.lines)
-  vim.b[reader.buf].rfc_mode = reader.mode
+  reader.text, reader.doc, reader.mode = text, doc, mode
+  vim.b[reader.buf].rfc_mode = mode
   vim.b[reader.buf].rfc_status = "ready"
-  for win, pos in pairs(positions) do
+  local wins = vim.fn.win_findbuf(reader.buf)
+  for _, win in ipairs(wins) do
     if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == reader.buf then
-      nav.place(reader, win, pos)
+      view.restore(doc, win, positions[win])
       if reader.pending[win] then nav.place(reader, win, reader.pending[win]) end
       api.nvim_win_call(win, function() nav.toc(reader, true) end)
     end
   end
   reader.pending = {}
+  if #wins == 0 then reader.doc = nil end
 end
 
 local function load(reader, force)
@@ -92,7 +91,7 @@ local function load(reader, force)
       render(reader, text)
     else
       reader.pending = {}
-      if reader.doc then
+      if reader.text then
         vim.b[reader.buf].rfc_status = "ready"
         i18n.notify("failed", id, err)
       else
@@ -105,23 +104,21 @@ local function load(reader, force)
   end)
 end
 
-local function open(target, force, returning)
+local function open(target, force)
   local win = api.nvim_get_current_win()
   local buf = api.nvim_get_current_buf()
   local prev = readers[buf]
-  if not prev and (vim.bo[buf].buftype ~= "" or (vim.bo[buf].modified and not vim.o.hidden)) then
-    vim.cmd("aboveleft new")
-    win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
-    nav.state(win).split = true
-  end
-  local state = nav.state(win)
   if not prev then
-    state.origin, state.history = buf, {}
-    state.origin_view = vim.fn.winsaveview()
-  elseif not returning and (prev.id ~= target.id or target.section) then
-    nav.remember(prev, win)
+    -- Keep one exit destination for q only. Native jumps use no plugin state.
+    local split = vim.bo[buf].buftype ~= "" or (vim.bo[buf].modified and not vim.o.hidden)
+    if split then
+      vim.cmd("aboveleft new")
+      win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+    end
+    vim.w[win].rfc_exit = { split = split, origin = buf, view = vim.fn.winsaveview() }
   end
-  local reader = by_id[target.id] or create(target.id, target.mode or config.options.mode)
+  local reader = by_id[target.id] or create(target.id, config.options.mode)
+  target.jump = prev == reader and reader.doc ~= nil and target.section ~= nil
   if prev and prev ~= reader then
     prev.pending[win] = nil
     nav.dismiss_toc()
@@ -173,20 +170,21 @@ function M.clear(number)
 end
 
 local function close(win)
-  local state = nav.state(win)
+  local state = vim.w[win].rfc_exit or {}
+  vim.w[win].rfc_exit = nil
   local origin = state.origin
   nav.dismiss_toc()
   if state.split and #api.nvim_tabpage_list_wins(0) > 1 then
     api.nvim_win_close(win, false)
   elseif origin and api.nvim_buf_is_valid(origin) and not readers[origin] then
-    api.nvim_win_set_buf(win, origin)
-    if state.origin_view then vim.fn.winrestview(state.origin_view) end
+    vim.cmd("keepjumps buffer " .. origin)
+    if state.view then vim.fn.winrestview(state.view) end
   elseif #api.nvim_tabpage_list_wins(0) > 1 then
     api.nvim_win_close(win, false)
   else
     vim.cmd("enew")
   end
-  state.history, state.origin, state.split = {}, nil, nil
+  buffers.collect(false)
 end
 
 local movement = {
@@ -194,26 +192,16 @@ local movement = {
 }
 function M.action(name)
   local reader = readers[api.nvim_get_current_buf()]
-  if not reader then
-    if name == "back" then i18n.notify("no_back") end
-    return
-  end
+  if not reader then return end
   local win = api.nvim_get_current_win()
   if name == "close" then return close(win) end
   if name == "help" then return maps.help(reader) end
   if name == "browser" then return nav.browser(reader) end
   if name == "refresh" then return load(reader, true) end
-  if name == "back" or name == "back_alt" then
-    local state = nav.state(win)
-    local target = table.remove(state.history)
-    if target then return open(target, false, true) end
-    if state.origin or state.split then return close(win) end
-    return i18n.notify("no_back")
-  end
   if not reader.doc then return i18n.notify("busy") end
   if name == "toggle" then
-    reader.mode = reader.mode == "clean" and "original" or "clean"
-    return render(reader, reader.text)
+    local mode = reader.mode == "clean" and "original" or "clean"
+    return render(reader, reader.text, mode)
   end
   if name == "toc" then return nav.toc(reader, false) end
   if name == "copy_url" then return nav.copy_url(reader) end

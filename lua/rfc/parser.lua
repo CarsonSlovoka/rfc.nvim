@@ -106,10 +106,8 @@ function M.parse(text, id, mode)
   local indent
   for _, s in ipairs(lines) do
     local pad = s:match("^( *)1%.?%s+%S")
-    if pad and (#pad == 0 or #pad >= 5) and not s:find("%.%s*%.%s*%.") and (not indent or #pad < #indent) then
-      indent =
-          pad
-    end
+    if pad and (#pad == 0 or #pad >= 5) and not s:find("%.%s*%.%s*%.") and (not indent or #pad < #indent) then indent =
+      pad end
   end
   indent = indent or ""
   for row, s in ipairs(lines) do
